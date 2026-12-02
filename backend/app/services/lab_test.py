@@ -21,7 +21,8 @@ class LabTestService(BaseModuleService):
     def _check_cross_constraint(
         self, entry: dict[str, Any], action: str, target: str
     ) -> str | None:
-        """开始试验前：样品必须已送检，设备标定须有效。"""
+        """开始试验前：样品必须已送检；属于按箱收料箱的样品还必须在签收回执实际接收范围内；
+           设备标定须有效。"""
         if action == "开始试验":
             sample_id = entry.get("样品编号", "")
             soil_rows = store.rows("soil_sample")
@@ -30,6 +31,13 @@ class LabTestService(BaseModuleService):
                 return f"cross_constraint_lab_test_{sample_id}_sample_not_found"
             if soil.get("status") not in ("已送检", "检测完成"):
                 return f"cross_constraint_lab_test_{sample_id}_sample_not_sent"
+            # 按箱收料闸门：箱内样品以签收回执实际接收范围为准，未核对清楚/待补签不得试验。
+            # 延迟导入避免服务注册表循环依赖。
+            from app.services.box_receiving import receiving_gate_for_sample
+
+            receiving_error = receiving_gate_for_sample(sample_id)
+            if receiving_error:
+                return receiving_error
             equip_rows = store.rows("equipment_calib")
             valid_equip = any(
                 r.get("status") == "已标定" and not r.get("abnormal")
